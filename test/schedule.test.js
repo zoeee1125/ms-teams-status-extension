@@ -112,3 +112,87 @@ test('舊設定遷移', () => {
   assert.equal(m.rules[0].reapplyMin, 10);
   assert.deepEqual(m.rules[0].days, [1, 2, 3, 4, 5]);
 });
+
+// ---- 步驟 3：P2 舊設定重複點擊 ----
+test('P2：同一份舊設定連續 10 分鐘 migrate + decide（reapplyMin=5）只套用 2 次', () => {
+  const legacy = { autoEnabled: true, status: 'busy', startTime: '09:00', endTime: '18:00', weekdaysOnly: true, intervalMin: 5 };
+  let st = null;
+  let n = 0;
+  for (let m = 0; m < 10; m++) {
+    const now = at(7, `10:${String(m).padStart(2, '0')}`);
+    const cfg = { ...S.DEFAULT_CFG, ...S.migrate(JSON.parse(JSON.stringify(legacy))) };
+    const d = S.decide(cfg, st, now);
+    if (d.apply) { n++; st = S.afterApply(d.state, d.apply, true, now); } else st = d.state;
+  }
+  assert.equal(n, 2);
+});
+
+// ---- 步驟 5：退避與 P9 ----
+const plus = (d, min, sec = 0) => new Date(d.getTime() + min * 60000 + sec * 1000);
+// 從 start 起每分鐘 decide 一次，套用結果由 ok(apply, minute) 決定；回傳每次套用 { m, apply }
+function simulate(cfg, st, start, minutes, ok) {
+  const out = [];
+  for (let m = 0; m < minutes; m++) {
+    const now = plus(start, m);
+    const d = S.decide(cfg, st, now);
+    st = d.state;
+    if (d.apply) {
+      out.push({ m, apply: d.apply });
+      st = S.afterApply(st, d.apply, ok(d.apply, m), now);
+    }
+  }
+  return { tries: out, state: st };
+}
+
+test('舊格式 state（沒有 appliedKey）視同已套用，不會多點一次（回歸防護）', () => {
+  const legacy = { activeKey: 'w@2026-12-07', lastAt: at(7, '09:00').getTime(), pendingEnd: null };
+  assert.equal(S.decide(mk([S.newRule({ id: 'w', reapplyMin: 0 })]), legacy, at(7, '10:00')).apply, null);
+  assert.equal(S.decide(mk([S.newRule({ id: 'w', reapplyMin: 5 })]), legacy, at(7, '09:03')).apply, null);
+});
+
+test('新格式 appliedKey: null 且 reapplyMin=0 → 會套用；stateIn 為 null / undefined 不丟錯', () => {
+  const cfg = mk([S.newRule({ id: 'w', reapplyMin: 0 })]);
+  const st = { ...S.DEFAULT_STATE, activeKey: 'w@2026-12-07', appliedKey: null };
+  assert.ok(S.decide(cfg, st, at(7, '10:00')).apply);
+  assert.ok(S.decide(cfg, null, at(7, '10:00')).apply);
+  assert.ok(S.decide(cfg, undefined, at(7, '10:00')).apply);
+});
+
+test('退避：持續失敗 60 分鐘只嘗試 7 次（0、1、3、8、18、33、48）', () => {
+  const cfg = mk([S.newRule({ id: 'w', status: 'busy', reapplyMin: 5 })]);
+  const { tries } = simulate(cfg, null, at(7, '10:00'), 60, () => false);
+  assert.deepEqual(tries.map((x) => x.m), [0, 1, 3, 8, 18, 33, 48]);
+});
+
+test('退避：到期判斷留 5 秒容差', () => {
+  const cfg = mk([S.newRule({ id: 'w', status: 'busy', reapplyMin: 5 })]);
+  const t0 = plus(at(7, '10:00'), 0, 4);
+  const d = S.decide(cfg, null, t0);
+  const st = S.afterApply(d.state, d.apply, false, t0);   // 10:00:04 失敗 → 10:01:04 到期
+  assert.equal(S.decide(cfg, st, plus(at(7, '10:00'), 0, 30)).apply, null);
+  assert.ok(S.decide(cfg, st, at(7, '10:01')).apply);       // 差 4 秒，在容差內
+});
+
+test('退避：生效時段一直失敗後，結束窗口 10 分鐘內仍嘗試 ≥ 3 次', () => {
+  const cfg = mk([S.newRule({ id: 'w', status: 'busy', start: '09:00', end: '10:00', reapplyMin: 5, endStatus: 'offline' })]);
+  const { tries } = simulate(cfg, null, at(7, '09:00'), 70, () => false);
+  const ends = tries.filter((x) => x.apply.kind === 'end');
+  assert.ok(ends.length >= 3, `結束嘗試 ${ends.length} 次`);
+  assert.ok(ends.every((x) => x.apply.status === 'offline' && x.m >= 60 && x.m < 70));
+});
+
+test('P9：A 成功、B 全程失敗、B 結束 → 套用 B 的 endStatus；B 沒設就不動作', () => {
+  const A = S.newRule({ id: 'a', start: '09:00', end: '12:00', status: 'busy', endStatus: 'offline' });
+  for (const [bEnd, expect] of [['available', 'available'], ['none', null]]) {
+    const B = S.newRule({ id: 'b', start: '12:00', end: '13:00', status: 'away', reapplyMin: 5, endStatus: bEnd });
+    const cfg = mk([A, B]);
+    const { tries } = simulate(cfg, null, at(7, '11:59'), 71, (ap) => ap.status === 'busy');
+    const after = tries.filter((x) => x.m >= 61);          // 13:00 之後
+    if (expect) {
+      assert.ok(after.length >= 1, 'B 結束後要套用 B 的 endStatus');
+      assert.ok(after.every((x) => x.apply.status === expect), JSON.stringify(after.map((x) => x.apply.status)));
+    } else {
+      assert.deepEqual(after.map((x) => x.apply.status), []);
+    }
+  }
+});

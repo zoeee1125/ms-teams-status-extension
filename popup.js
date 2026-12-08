@@ -28,7 +28,7 @@ $('apply').addEventListener('click', async () => {
   await chrome.storage.local.set({ quickStatus: status });
   $('log').textContent = '執行中…';
   const res = await chrome.runtime.sendMessage({ type: 'APPLY_NOW', status });
-  $('log').textContent = res?.ok ? '已套用 ✔（若排程規則生效中，下次重複時間到會再被排程覆蓋）' : `失敗：${res?.error || '未知錯誤'}`;
+  $('log').textContent = res?.ok ? '已套用 ✔（若排程規則生效中，下次重複時間到會再被排程覆蓋）' : res?.inCall ? res.error : `失敗：${res?.error || '未知錯誤'}`;
 });
 
 $('edit').addEventListener('click', () => chrome.runtime.openOptionsPage());
