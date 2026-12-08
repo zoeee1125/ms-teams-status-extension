@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>Teams Status Clicker － 排程</title>
+<style>
+  body{font:14px system-ui,"Microsoft JhengHei",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#222}
+  h1{font-size:20px} h2{font-size:15px;margin:0}
+  .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+  button{padding:6px 12px;border:0;border-radius:4px;background:#5b5fc7;color:#fff;cursor:pointer}
+  button.sec{background:#e8e8f4;color:#333} button.danger{background:#d13438}
+  #summary{background:#f5f5fa;border-radius:6px;padding:8px 12px;white-space:pre-line}
+  .rule{border:1px solid #ccc;border-radius:8px;padding:12px;margin:12px 0}
+  .rule.off{opacity:.55}
+  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0}
+  .row label{display:flex;gap:4px;align-items:center}
+  input[type=text],input[type=time],select,textarea{padding:4px 6px;font:inherit}
+  .days label{border:1px solid #bbb;border-radius:4px;padding:2px 8px;cursor:pointer}
+  .days label:has(input:checked){background:#5b5fc7;color:#fff;border-color:#5b5fc7}
+  .days input{display:none}
+  .hint{color:#666;font-size:12px}
+  #msg{color:#107c10;min-height:1.4em}
+</style></head><body>
+<h1>Teams 狀態排程</h1>
+<div id="summary"></div>
+<div class="bar">
+  <label><input type="checkbox" id="enabled"> 啟用排程（總開關）</label>
+</div>
+<p class="hint">規則可重疊：清單中「越下面」的規則優先。例如把「午休 → 離開」放在「上班 → 忙碌」下面，午休時會自動切成離開，午休結束後回到忙碌。</p>
+
+<div id="rules"></div>
+<div class="bar">
+  <button id="add">＋ 新增規則</button>
+  <button class="sec" data-preset="work">範本：上班日</button>
+  <button class="sec" data-preset="lunch">範本：午休離開</button>
+  <button class="sec" data-preset="off">範本：下班後離線</button>
+</div>
+
+<h2>略過日期（假日／請假）</h2>
+<p class="hint">每行一個日期，格式 YYYY-MM-DD；該日開始的時段不會執行。</p>
+<textarea id="skip" rows="4" cols="24" placeholder="2026-12-25"></textarea>
+
+<div class="bar"><button id="save">儲存</button><span id="msg"></span></div>
+<script src="schedule.js"></script>
+<script src="options.js"></script>
+</body></html>

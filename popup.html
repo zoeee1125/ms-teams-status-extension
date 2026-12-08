@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<style>
+  body{font:13px system-ui,"Microsoft JhengHei",sans-serif;width:300px;margin:12px}
+  label{display:block;margin:8px 0 2px;color:#555}
+  select{width:100%;box-sizing:border-box;padding:4px}
+  button{margin-top:10px;width:100%;padding:7px;border:0;border-radius:4px;background:#5b5fc7;color:#fff;cursor:pointer}
+  button.sec{background:#e8e8f4;color:#333}
+  #sched{margin-top:6px;color:#333;white-space:pre-line;background:#f5f5fa;border-radius:4px;padding:6px 8px;min-height:2.6em}
+  #log{margin-top:8px;color:#666;font-size:12px;min-height:1.4em;word-break:break-all}
+  hr{border:0;border-top:1px solid #ddd;margin:12px 0}
+</style></head><body>
+<label>立即設定狀態</label>
+<select id="status"></select>
+<button id="apply">立即套用</button>
+<hr>
+<label><input type="checkbox" id="enabled"> 啟用排程</label>
+<div id="sched"></div>
+<button class="sec" id="edit">編輯排程規則…</button>
+<div id="log"></div>
+<script src="schedule.js"></script>
+<script src="popup.js"></script>
+</body></html>
