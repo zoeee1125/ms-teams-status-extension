@@ -68,6 +68,7 @@ async function load() {
   const cfg = { ...TSC.DEFAULT_CFG, ...TSC.migrate(await chrome.storage.local.get(null)) };
   rules = cfg.rules;
   $('enabled').checked = cfg.enabled;
+  $('keepAwake').checked = !!cfg.keepAwake;
   $('skip').value = (cfg.skipDates || []).join('\n');
   renderRules();
   $('summary').textContent = TSC.describeNow(cfg, new Date());
@@ -96,7 +97,7 @@ $('save').addEventListener('click', async () => {
   const err = validate();
   if (err) { $('msg').style.color = '#d13438'; $('msg').textContent = err; return; }
   const skipDates = [...new Set($('skip').value.split(/[\s,]+/).filter(Boolean))].sort();
-  await chrome.storage.local.set({ enabled: $('enabled').checked, rules, skipDates });
+  await chrome.storage.local.set({ enabled: $('enabled').checked, keepAwake: $('keepAwake').checked, rules, skipDates });
   await chrome.storage.local.remove(['autoEnabled', 'startTime', 'endTime', 'weekdaysOnly', 'intervalMin']);
   await chrome.runtime.sendMessage({ type: 'TICK_NOW' });
   $('msg').style.color = '#107c10';
@@ -104,4 +105,6 @@ $('save').addEventListener('click', async () => {
   load();
 });
 
+// 只有 Chrome 有 chrome.power（Firefox 沒有）
+$(chrome.power ? 'keepAwakeBox' : 'noKeepAwake').hidden = false;
 load();

@@ -26,7 +26,8 @@
     };
   }
 
-  const DEFAULT_CFG = { enabled: false, rules: [], skipDates: [] };
+  // keepAwake：規則生效期間要求系統保持執行（僅 Chrome 有 chrome.power）
+  const DEFAULT_CFG = { enabled: false, rules: [], skipDates: [], keepAwake: false };
   // activeKey：目前生效時段（進入時段立即記錄）；appliedKey：該時段已套用成功
   // targetKey / failCount / nextRetryAt：退避用，目標 key 改變時歸零
   const DEFAULT_STATE = { activeKey: null, appliedKey: null, lastAt: 0, pendingEnd: null, targetKey: null, failCount: 0, nextRetryAt: 0 };

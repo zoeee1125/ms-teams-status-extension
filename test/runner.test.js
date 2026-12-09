@@ -194,3 +194,108 @@ test('通話中：規則在通話中結束且通話超過 10 分鐘，掛斷後�
   assert.equal(c.sent.at(-1).msg.status, 'offline');
   assert.equal(c.data.schedState.pendingEnd, null);
 });
+
+// ---- 鎖定後 Windows 進入待命會暫停瀏覽器：規則生效期間要求保持執行（僅 Chrome）----
+const MON_1759 = new Date('2026-12-07T17:59:00').getTime();
+const MON_1800 = new Date('2026-12-07T18:00:00').getTime();
+const MON_2000 = new Date('2026-12-07T20:00:00').getTime();
+const requests = (c) => c.powerCalls.filter((x) => x.startsWith('request'));
+
+test('保持喚醒：開啟且規則生效時要求 system 等級（螢幕仍可關閉），不釋放', async () => {
+  const c = makeChrome({ power: true, storage: cfgStore([rule()], { keepAwake: true }) });
+  await createRunner(c.chrome, { TSC, now: () => MON_10 }).tick();
+  assert.equal(c.powerCalls.at(-1), 'request:system');
+  assert.equal(c.powerCalls.includes('release'), false);
+  assert.equal(c.powerCalls.some((x) => x === 'request:display'), false);
+});
+
+test('保持喚醒：預設關閉，規則生效也不要求', async () => {
+  const c = makeChrome({ power: true, storage: cfgStore([rule()]) });
+  await createRunner(c.chrome, { TSC, now: () => MON_10 }).tick();
+  assert.deepEqual(requests(c), []);
+});
+
+test('保持喚醒：排程總開關關閉時釋放', async () => {
+  const c = makeChrome({ power: true, storage: cfgStore([rule()], { keepAwake: true, enabled: false }) });
+  await createRunner(c.chrome, { TSC, now: () => MON_10 }).tick();
+  assert.deepEqual(requests(c), []);
+  assert.equal(c.powerCalls.at(-1), 'release');
+});
+
+test('保持喚醒：沒有生效中的規則時釋放', async () => {
+  const c = makeChrome({ power: true, storage: cfgStore([rule()], { keepAwake: true }) });
+  await createRunner(c.chrome, { TSC, now: () => MON_2000 }).tick();
+  assert.deepEqual(requests(c), []);
+  assert.equal(c.powerCalls.at(-1), 'release');
+});
+
+test('保持喚醒：規則結束後，結束後切換還沒成功前繼續保持，成功後釋放', async () => {
+  let now = MON_1759;
+  let ok = true;
+  const c = makeChrome({ power: true, storage: cfgStore([rule({ endStatus: 'offline' })], { keepAwake: true }), send: () => (ok ? { ok: true } : { ok: false, error: 'x' }) });
+  const r = createRunner(c.chrome, { TSC, now: () => now });
+  await r.tick();
+  assert.equal(c.powerCalls.at(-1), 'request:system');
+  now = MON_1800; ok = false;
+  await r.tick();
+  assert.equal(c.data.schedState.pendingEnd.status, 'offline');
+  assert.equal(c.powerCalls.at(-1), 'request:system');
+  now += 60000 * 2; ok = true;
+  await r.tick();
+  assert.equal(c.data.schedState.pendingEnd, null);
+  assert.equal(c.powerCalls.at(-1), 'release');
+});
+
+test('保持喚醒：在設定頁關掉後（TICK_NOW）立刻釋放', async () => {
+  const c = makeChrome({ power: true, storage: cfgStore([rule()], { keepAwake: true }) });
+  const r = createRunner(c.chrome, { TSC, now: () => MON_10 });
+  await r.tick();
+  assert.equal(c.powerCalls.at(-1), 'request:system');
+  await c.chrome.storage.local.set({ keepAwake: false });
+  let resp;
+  r.onMessage({ type: 'TICK_NOW' }, {}, (x) => { resp = x; });
+  await flush(30);
+  assert.deepEqual(resp, { ok: true });
+  assert.equal(c.powerCalls.at(-1), 'release');
+});
+
+test('保持喚醒：沒有 chrome.power（Firefox）時照常執行排程', async () => {
+  const c = makeChrome({ storage: cfgStore([rule()], { keepAwake: true }) });
+  assert.equal(c.chrome.power, undefined);
+  await createRunner(c.chrome, { TSC, now: () => MON_10 }).tick();
+  assert.equal(c.sent.length, 1);
+  assert.equal(c.data.schedState.activeKey, 'w@2026-12-07');
+});
+
+test('保持喚醒：chrome.power 丟錯不影響套用與狀態記錄', async () => {
+  const c = makeChrome({ power: true, powerThrows: true, storage: cfgStore([rule()], { keepAwake: true }) });
+  await createRunner(c.chrome, { TSC, now: () => MON_10 }).tick();
+  assert.equal(c.sent.length, 1);
+  assert.equal(c.data.schedState.appliedKey, 'w@2026-12-07');
+  assert.match(c.data.lastResult, /成功/);
+});
+
+test('保持喚醒：先要求保持，才送出點擊（長時間套用不會在中途進入待命）', async () => {
+  let before;
+  const c = makeChrome({ power: true, storage: cfgStore([rule()], { keepAwake: true }), send: () => { before = c.powerCalls.at(-1); return { ok: true }; } });
+  await createRunner(c.chrome, { TSC, now: () => MON_10 }).tick();
+  assert.equal(before, 'request:system');
+});
+
+test('保持喚醒：規則結束且沒有結束後切換時，立刻釋放', async () => {
+  let now = MON_1759;
+  const c = makeChrome({ power: true, storage: cfgStore([rule()], { keepAwake: true }) });
+  const r = createRunner(c.chrome, { TSC, now: () => now });
+  await r.tick();
+  assert.equal(c.powerCalls.at(-1), 'request:system');
+  now = MON_1800;
+  await r.tick();
+  assert.equal(c.powerCalls.at(-1), 'release');
+});
+
+test('保持喚醒：通話中略過套用時仍保持，掛斷後才能套用', async () => {
+  const c = makeChrome({ power: true, storage: cfgStore([rule()], { keepAwake: true }), send: () => ({ ok: false, inCall: true, error: '通話或會議中，未變更狀態' }) });
+  await createRunner(c.chrome, { TSC, now: () => MON_10 }).tick();
+  assert.equal(c.data.schedState.failCount, 0);
+  assert.equal(c.powerCalls.at(-1), 'request:system');
+});

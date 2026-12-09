@@ -87,12 +87,26 @@
       draining = false;
     }
 
+    // Windows 鎖定約 30 秒後會進入待命（Modern Standby），瀏覽器被暫停、排程無法執行。
+    // 規則生效（或結束後切換待處理）期間要求系統保持執行；螢幕仍可關閉。
+    // 只有 Chrome 有 chrome.power；失敗不可影響排程
+    function syncKeepAwake(cfg, state) {
+      if (!chrome.power) return;
+      try {
+        if (cfg.enabled && cfg.keepAwake && (state.activeKey || state.pendingEnd)) chrome.power.requestKeepAwake('system');
+        else chrome.power.releaseKeepAwake();
+      } catch (e) {
+        console.warn('[tsc] 保持喚醒設定失敗', e);
+      }
+    }
+
     async function runTick() {
       const cfg = await getCfg();
       const { schedState } = await chrome.storage.local.get('schedState');
       const now = new Date(nowMs());
       const { apply, state } = TSC.decide(cfg, schedState, now);
       let next = state;
+      syncKeepAwake(cfg, state);
       if (apply) {
         const res = await applyStatus(apply.status).catch(failure);
         // content 回 busy（另一個要求執行中）或 inCall（通話中）不計入失敗次數，下次 tick 再試
@@ -101,6 +115,7 @@
         const label = apply.kind === 'end' ? `規則「${apply.rule.name}」結束 → ` : `規則「${apply.rule.name}」→ `;
         await record(res, `${label}${TSC.STATUS_LABEL[apply.status]}：`);
       }
+      syncKeepAwake(cfg, next);
       await chrome.storage.local.set({ schedState: next });
     }
 

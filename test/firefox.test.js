@@ -11,9 +11,14 @@ const read = (file, dir = ROOT) => fs.readFileSync(path.join(dir, file), 'utf8')
 const chromeManifest = JSON.parse(read('manifest.json'));
 const firefoxManifest = () => JSON.parse(read('manifest.firefox.json'));
 
-test('firefox：manifest 除 background 與 browser_specific_settings 外和 Chrome 版一致', () => {
-  const shared = ({ background, browser_specific_settings, ...rest }) => rest;
+test('firefox：manifest 除 background、browser_specific_settings 與 power 權限外和 Chrome 版一致', () => {
+  const shared = ({ background, browser_specific_settings, permissions, ...rest }) => ({ ...rest, permissions: permissions.filter((p) => p !== 'power') });
   assert.deepStrictEqual(shared(firefoxManifest()), shared(chromeManifest));
+});
+
+test('power 權限只在 Chrome 版（Firefox 沒有 chrome.power，加了會出現 manifest 警告）', () => {
+  assert.ok(chromeManifest.permissions.includes('power'));
+  assert.equal(firefoxManifest().permissions.includes('power'), false);
 });
 
 test('firefox：background.scripts 與 gecko 設定', () => {

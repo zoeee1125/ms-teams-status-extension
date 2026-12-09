@@ -1,5 +1,5 @@
 // 測試用的假 chrome API（只實作 runner.js 用到的部分）
-function makeChrome({ storage = {}, tabs = [{ id: 1, active: true, url: 'https://teams.microsoft.com/' }], send } = {}) {
+function makeChrome({ storage = {}, tabs = [{ id: 1, active: true, url: 'https://teams.microsoft.com/' }], send, power = false, powerThrows = false } = {}) {
   const data = JSON.parse(JSON.stringify(storage));
   const sent = [];
   const injected = [];
@@ -36,7 +36,13 @@ function makeChrome({ storage = {}, tabs = [{ id: 1, active: true, url: 'https:/
     scripting: { executeScript: async (opts) => { injected.push(opts); } },
     alarms: { clear: async () => true, get: async () => null, create: () => {} },
   };
-  return { chrome, data, sent, injected, maxInflight: () => maxInflight };
+  // power：true 才有 chrome.power；powerCalls 依序記錄 'request:<level>' / 'release'
+  const powerCalls = [];
+  if (power) {
+    const call = (entry) => { if (powerThrows) throw new Error('power api failed'); powerCalls.push(entry); };
+    chrome.power = { requestKeepAwake: (level) => call(`request:${level}`), releaseKeepAwake: () => call('release') };
+  }
+  return { chrome, data, sent, injected, powerCalls, maxInflight: () => maxInflight };
 }
 
 // 可手動完成的 promise
